@@ -1,0 +1,16 @@
+# 本地交接与会话记录（严禁提交）
+AI对接交接记录.md
+*会话记录与交接*.md
+*正在进行交接*.md
+
+# 构建产物与创意工坊本地素材
+dist/
+创意工坊/
+workshop-art/
+*.spmod
+*.class
+*.log
+
+# 系统与编辑器杂项
+.DS_Store
+Thumbs.db

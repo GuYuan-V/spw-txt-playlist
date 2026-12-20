@@ -1,0 +1,31 @@
+{
+  "configs": [
+    {
+      "title": "TXT 歌单 · SPW 1.20.0",
+      "config": "config.json",
+      "preferences": [
+        {
+          "type": "button",
+          "title": "从 TXT 新建歌单",
+          "summary": "选择手机或电脑导出的 TXT，匹配本地曲库并预览",
+          "arrow_type": "arrow",
+          "on_click": "salt.txt.Plugin.openImport"
+        },
+        {
+          "type": "button",
+          "title": "从 TXT 添加到已有歌单",
+          "summary": "先选择歌单，跳过已有歌曲，保留原排序设置",
+          "arrow_type": "arrow",
+          "on_click": "salt.txt.Plugin.openAppend"
+        },
+        {
+          "type": "button",
+          "title": "导出 TXT 歌单",
+          "summary": "可转换为手机 Salt Player 路径，或保留电脑原路径",
+          "arrow_type": "arrow",
+          "on_click": "salt.txt.Plugin.openExport"
+        }
+      ]
+    }
+  ]
+}

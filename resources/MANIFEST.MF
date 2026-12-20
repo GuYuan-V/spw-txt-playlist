@@ -1,0 +1,10 @@
+Manifest-Version: 1.0
+Plugin-Class: salt.txt.Plugin
+Plugin-Id: local.salt.txtplaylist
+Plugin-Name: TXT 歌单导入导出
+Plugin-Version: 1.0.4
+Plugin-Provider: Salt TXT Playlist
+Plugin-Description: 与手机 Salt Player 互换 TXT 本地歌单
+Plugin-Has-Config: true
+Plugin-Permissions: library-read,library-write,class-transform,
+ key-bindings
