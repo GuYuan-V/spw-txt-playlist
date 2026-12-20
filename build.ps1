@@ -37,7 +37,7 @@ if ($Render) {
     $vm += @("-Dpreview.dir=$tmp","-Dskiko.library.path=$Player\app")
     Write-Output "窗口预览目录 $tmp"
 }
-foreach ($suite in 'PlaylistTextTest','AutoMatchTest','MobileSampleTest','PlaylistsTest','SidebarTest','NativePickerTest','TransferTest','AppearanceTest','ImportMenuSceneTest') {
+foreach ($suite in 'ScriptFontsTest','PlaylistTextTest','AutoMatchTest','SimilarMatchTest','MobileSampleTest','PlaylistsTest','SidebarTest','NativePickerTest','TransferTest','AppearanceTest','ImportMenuSceneTest') {
     & $java @vm -cp "$tests;$classes;$runtime" "salt.txt.$suite" @Samples
     if ($LASTEXITCODE) { throw "$suite 失败。" }
 }

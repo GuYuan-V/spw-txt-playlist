@@ -19,6 +19,11 @@ public final class TransferTest {
         return c instanceof Container parent ? Stream.concat(Stream.of(c),
                 Arrays.stream(parent.getComponents()).flatMap(TransferTest::tree)) : Stream.of(c);
     }
+    private static Stream<SaltControls.TextArea> textAreas(Component c) {
+        return tree(c).filter(SaltControls.TextArea.class::isInstance)
+                .filter(a -> SwingUtilities.getAncestorOfClass(SaltControls.Field.class, a) == null)
+                .map(SaltControls.TextArea.class::cast);
+    }
     private static JButton button(TransferWindow win, String title) {
         return tree(win).filter(c -> c instanceof JButton b && title.equals(b.getText()))
                 .map(c -> (JButton)c).findFirst().orElseThrow();
@@ -74,10 +79,10 @@ public final class TransferTest {
             exp.addNotify();
             String file = "D:/Music/通勤收藏.txt";
             String root = "/storage/1234-5678/我的音乐";
-            var path = tree(win).filter(JTextField.class::isInstance).map(JTextField.class::cast)
+            var path = tree(win).filter(SaltControls.Field.class::isInstance).map(SaltControls.Field.class::cast)
                     .findFirst().orElseThrow();
             path.setText(file);
-            var target = tree(exp).filter(JTextField.class::isInstance).map(JTextField.class::cast)
+            var target = tree(exp).filter(SaltControls.Field.class::isInstance).map(SaltControls.Field.class::cast)
                     .filter(f -> f.getText().equals("/storage/emulated/0/Music")).findFirst().orElseThrow();
             target.setText(root);
             // 保持两个窗口同时打开，依次切换明暗、仅换强调色、再恢复深色。
@@ -92,22 +97,20 @@ public final class TransferTest {
                 eq("预览匹配结果", win.getRootPane().getDefaultButton().getText());
                 eq(true, SwingUtilities.isDescendingFrom(target, exp));
                 eq(root, target.getText());
-                eq(true, button(exp, "手机 Salt Player").isSelected());
+                eq(true, button(exp, "手机路径").isSelected());
                 for (var field : List.of(path, target)) {
                     eq(theme.ink(), field.getForeground());
                     eq(theme.accent(), field.getCaretColor());
                     eq(theme.selected(), field.getSelectionColor());
                 }
-                var sample = tree(exp).filter(JTextArea.class::isInstance).map(JTextArea.class::cast)
-                        .findFirst().orElseThrow();
+                var sample = textAreas(exp).findFirst().orElseThrow();
                 eq(root + "/精选/遥远的歌.mp3", sample.getText());
                 eq(theme.ink(), sample.getForeground());
                 eq(theme.card(), sample.getBackground());
                 button(win,"粘贴歌单").doClick(0);
-                var draft = tree(win).filter(JTextArea.class::isInstance).map(JTextArea.class::cast)
-                        .findFirst().orElseThrow();
-                if (theme == light) draft.setText("晨光\n青山 - 遥远的歌");
-                eq("晨光\n青山 - 遥远的歌",draft.getText());
+                var draft = textAreas(win).findFirst().orElseThrow();
+                if (theme == light) draft.setText("晨光\n青山 - 遥远的歌\n아이유 - 밤편지\nYOASOBI - 夜に駆ける\nสวัสดี");
+                eq("晨光\n青山 - 遥远的歌\n아이유 - 밤편지\nYOASOBI - 夜に駆ける\nสวัสดี",draft.getText());
                 eq(theme.ink(),draft.getForeground());
                 eq(theme.card(),draft.getBackground());
                 eq(theme.accent(),draft.getCaretColor());
@@ -126,13 +129,12 @@ public final class TransferTest {
             for (boolean adding : List.of(false,true)) {
                 win.showImport(adding ? new Playlists.ListInfo("a","周末歌单") : null);
                 button(win,"粘贴歌单").doClick(0);
-                var area = tree(win).filter(JTextArea.class::isInstance).map(JTextArea.class::cast)
-                        .findFirst().orElseThrow();
+                var area = textAreas(win).findFirst().orElseThrow();
                 eq(true,area.isEditable());
                 eq("",area.getText());
                 area.setText("   \n");
                 eq(false,win.getRootPane().getDefaultButton().isEnabled());
-                String songs = "晨光\n青山 - 遥远的歌";
+                String songs = "晨光\n青山 - 遥远的歌\n아이유 - 밤편지";
                 area.setText(songs);
                 eq(true,button(win,"预览匹配结果").isEnabled());
                 render(win,adding ? "paste-append" : "paste");
@@ -140,7 +142,7 @@ public final class TransferTest {
                         List.of("b","a"),List.of(),0,"粘贴",Map.of("a","青山 - 遥远的歌","b","晨光")),
                         List.of("D:/Music/晨光.flac","D:/Music/遥远的歌.mp3"),0));
                 render(win,adding ? "paste-append-preview" : "paste-preview");
-                var title = tree(win).filter(JTextField.class::isInstance).map(JTextField.class::cast)
+                var title = tree(win).filter(SaltControls.Field.class::isInstance).map(SaltControls.Field.class::cast)
                         .findFirst().orElseThrow();
                 eq(adding ? "周末歌单" : "我的歌单",title.getText());
                 eq(!adding,title.isEditable());
@@ -164,7 +166,18 @@ public final class TransferTest {
             eq(true, win.isUndecorated());
             eq(true, tree(win).anyMatch(c -> c instanceof JPanel p && p.getTransferHandler()!=null));
             eq("选择文件",win.getRootPane().getDefaultButton().getText());
-            var path = (JTextField)tree(win).filter(c -> c instanceof JTextField).findFirst().orElseThrow();
+            var tipList = SaltControls.list(2, i -> i == 0
+                    ? "1  超长歌曲名称示例 - 制作人.flac"
+                    : "2  아이유 - 밤편지 (Very Long Version).mp3", false);
+            tipList.setSize(400, 100);
+            eq(SaltControls.ScriptToolTip.class, tipList.createToolTip().getClass());
+            var hoverFirst = new java.awt.event.MouseEvent(tipList, java.awt.event.MouseEvent.MOUSE_MOVED,
+                    0, 0, 20, 12, 0, false);
+            eq("1  超长歌曲名称示例 - 制作人.flac", tipList.getToolTipText(hoverFirst));
+            var hoverMiss = new java.awt.event.MouseEvent(tipList, java.awt.event.MouseEvent.MOUSE_MOVED,
+                    0, 0, 20, 95, 0, false);
+            eq(null, tipList.getToolTipText(hoverMiss));
+            var path = (SaltControls.Field)tree(win).filter(c -> c instanceof SaltControls.Field).findFirst().orElseThrow();
             path.setText("D:/Music/通勤收藏.txt");
             eq("预览匹配结果",win.getRootPane().getDefaultButton().getText());
             eq(Path.of("D:/Music/通勤收藏.txt"),TransferWindow.txtPath("\"D:/Music/通勤收藏.txt\""));
@@ -185,6 +198,41 @@ public final class TransferTest {
                     new PlaylistText.Result(List.of("B","A"), List.of(),0,"UTF-8"),paths,2));
             render(win,"append");
             eq("添加歌曲",win.getRootPane().getDefaultButton().getText());
+            // 自动识别缺失歌曲核对与去除测试（含离屏预览图 preview-auto.png）
+            var autoResult = new PlaylistText.Result(
+                    List.of("EX", "A1", "A2"),
+                    List.of(new PlaylistText.Issue(4, "不存在.mp3", "本地曲库未匹配到歌曲")),
+                    0, "UTF-8",
+                    Map.of("A1", "/storage/emulated/0/Music/China-E - 徐梦圆.mp3", "A2", "아이유 - 밤편지"),
+                    List.of(),
+                    Map.of("EX", 1, "A1", 2, "A2", 3));
+            var autoPreview = new Transfer.Preview(
+                    autoResult,
+                    List.of("D:/Music/精确.flac", "D:/Music/China-E - 徐梦圆.flac", "D:/Music/kr/밤편지.mp3"),
+                    0,
+                    Map.of("EX", "D:/Music/精确.flac", "A1", "D:/Music/China-E - 徐梦圆.flac", "A2", "D:/Music/kr/밤편지.mp3"),
+                    Set.of(),
+                    Map.of(
+                            "EX", new PlaylistText.Track("EX", "D:/Music/精确.flac", "精确", "甲"),
+                            "A1", new PlaylistText.Track("A1", "D:/Music/China-E - 徐梦圆.flac", "China-E", "徐梦圆"),
+                            "A2", new PlaylistText.Track("A2", "D:/Music/kr/밤편지.mp3", "밤편지", "아이유")));
+            win.showImport(null);
+            var autoToggle = tree(win).filter(SaltControls.CheckBox.class::isInstance)
+                    .map(SaltControls.CheckBox.class::cast).findFirst().orElseThrow();
+            eq("自动识别缺失歌曲", autoToggle.getText());
+            eq(true, autoToggle.isSelected());
+            autoToggle.doClick(0);
+            eq(false, autoToggle.isSelected());
+            win.showPreview(Path.of("混杂.txt"), autoPreview);
+            button(win, "自动识别（2）").doClick(0);
+            render(win, "preview-auto");
+            // 单条去除
+            button(win, "去除").doClick(0);
+            eq(true, button(win, "自动识别（1）").isVisible());
+            // 一键去除全部剩余自动识别
+            button(win, "去除全部自动识别（1）").doClick(0);
+            eq(false, tree(win).anyMatch(c -> c instanceof JButton b && b.getText().startsWith("自动识别")));
+            eq(true, win.getRootPane().getDefaultButton().isEnabled());
             win.showPreview(Path.of("空.txt"), new Transfer.Preview(
                     new PlaylistText.Result(List.of(), List.of(), 0, "UTF-8"), List.of(),0));
             eq(false, win.getRootPane().getDefaultButton().isEnabled());
@@ -193,17 +241,39 @@ public final class TransferTest {
         try {
             exp.select(List.of(new Playlists.ListInfo("a","通勤收藏"), new Playlists.ListInfo("b","周末歌单")),null);
             render(exp,"select");
-            exp.showExport("通勤收藏", paths);
+            exp.showExportTracks("通勤收藏", List.of(
+                    new PlaylistText.Track("1", "D:\\Music\\新专辑\\01 - 晨光.flac", "晨光", "新专辑"),
+                    new PlaylistText.Track("2", "D:\\Music\\精选\\遥远的歌.mp3", "遥远的歌", "青山")));
             render(exp, "export");
-            var area = (JTextArea)tree(exp).filter(c -> c instanceof JTextArea).findFirst().orElseThrow();
+            var area = textAreas(exp).findFirst().orElseThrow();
             eq("/storage/emulated/0/Music/新专辑/01 - 晨光.flac\n/storage/emulated/0/Music/精选/遥远的歌.mp3", area.getText());
-            var input = (JTextField)tree(exp).filter(c -> c instanceof JTextField).findFirst().orElseThrow();
-            input.setText("X:/Other");
+            var fields = tree(exp).filter(SaltControls.Field.class::isInstance).map(SaltControls.Field.class::cast).toList();
+            var source = fields.get(0);
+            var target = fields.get(1);
+            // 手机对应目录留空 -> 导出相对路径
+            target.setText("");
+            eq(true, exp.getRootPane().getDefaultButton().isEnabled());
+            eq("新专辑/01 - 晨光.flac\n精选/遥远的歌.mp3", area.getText());
+            source.setText("X:/Other");
             eq(false, exp.getRootPane().getDefaultButton().isEnabled());
-            button(exp,"保留电脑原路径").doClick();
+            button(exp,"电脑原路径").doClick();
             render(exp, "windows");
             eq(true, exp.getRootPane().getDefaultButton().isEnabled());
             eq(String.join("\n", paths), area.getText());
+            button(exp,"仅歌名").doClick();
+            render(exp, "names");
+            eq(true, exp.getRootPane().getDefaultButton().isEnabled());
+            eq("新专辑 - 晨光\n青山 - 遥远的歌", area.getText());
+            // 含空路径曲目的歌单 -> 自动默认「仅歌名」且可导出，切回路径模式给出提示并禁用按钮
+            exp.showExportTracks("跨平台歌单", List.of(
+                    new PlaylistText.Track("k1", "", "밤편지", "아이유"),
+                    new PlaylistText.Track("k2", "D:\\Music\\精选\\遥远的歌.mp3", "遥远的歌", "青山")));
+            eq(true, button(exp,"仅歌名").isSelected());
+            eq(true, exp.getRootPane().getDefaultButton().isEnabled());
+            var emptyArea = textAreas(exp).findFirst().orElseThrow();
+            eq("아이유 - 밤편지\n青山 - 遥远的歌", emptyArea.getText());
+            button(exp,"手机路径").doClick();
+            eq(false, exp.getRootPane().getDefaultButton().isEnabled());
             exp.done("已导出 TXT 歌单","D:/Music/通勤收藏.txt",paths.size());
             render(exp,"done");
             eq("完成",exp.getRootPane().getDefaultButton().getText());

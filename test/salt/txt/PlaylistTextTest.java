@@ -100,6 +100,42 @@ public final class PlaylistTextTest {
         equal(true, conflicts.issues().get(0).reason().contains("同名"));
         equal(true, conflicts.issues().get(1).reason().contains("同名"));
         equal(conflicts, read(txt, library.reversed()));
+
+        // 多语言匹配（含韩文 NFD 分解 Jamo 匹配 NFC）。
+        var multi = List.of(
+                new Track("kr", "D:/Music/kr.flac", "밤편지", "아이유"),
+                new Track("jp", "D:/Music/jp.mp3", "夜に駆ける", "YOASOBI"),
+                new Track("th", "D:/Music/th.flac", "สวัสดี", "ศิลปิน"),
+                new Track("ru", "D:/Music/ru.ogg", "Привет", "Мир"));
+        Files.writeString(txt, "아이유 - 밤편지\nYOASOBI - 夜に駆ける\nสวัสดี\nМир - Привет\n");
+        var multiResult = read(txt, multi);
+        equal(List.of("kr", "jp", "th", "ru"), multiResult.ids());
+        equal(List.of(), multiResult.issues());
+        equal(0, multiResult.duplicates());
+
+        // 关闭自动识别缺失歌曲：TXT 文件严格仅按路径/文件名匹配，不回退歌名也不产生建议。
+        var strictLib = List.of(
+                new Track("exact", "D:/Music/精确.flac", "精确", "甲"),
+                new Track("fallback", "D:/Music/其他文件名.flac", "缺失歌名", "乙"));
+        Files.writeString(txt, "/storage/emulated/0/Music/精确.flac\n缺失歌名\n乙 - 缺失歌名\n");
+        var strictRes = read(txt, strictLib, false);
+        equal(List.of("exact"), strictRes.ids());
+        equal(List.of(), strictRes.suggestions());
+        equal(List.of(2, 3), strictRes.issues().stream().map(Issue::line).toList());
+
+        // 粘贴歌单关闭自动识别：仅精确匹配，不生成相似建议。
+        var strictPaste = readText("缺失歌名\n甲 - 缺失歌名", strictLib, false);
+        equal(List.of("fallback"), strictPaste.ids());
+        equal(List.of(), strictPaste.suggestions());
+        equal(List.of(2), strictPaste.issues().stream().map(Issue::line).toList());
+
+        // 手动去除已自动识别曲目并记入跳过原因。
+        var withAuto = read(txt, strictLib, true);
+        equal(List.of("exact", "fallback"), withAuto.ids());
+        var removed = removeMatched(withAuto, java.util.Set.of("fallback"));
+        equal(List.of("exact"), removed.ids());
+        equal(java.util.Map.of(), removed.named());
+        equal(true, removed.issues().stream().anyMatch(i -> "已手动去除".equals(i.reason())));
     }
 
     private static void selection(Path txt) throws IOException {
@@ -176,12 +212,34 @@ public final class PlaylistTextTest {
         rejected(() -> export(paths, "D:/Music", "/Music/../../other"));
         rejected(() -> export(paths, "D:/Music", "/Music\n/other"));
         rejected(() -> export(paths, "", "/Music"));
-        rejected(() -> export(paths, "D:/Music", ""));
+        equal("乙/序曲.ogg\n甲/4 + 5.flac", export(paths, "D:/Music", ""));
+        equal("序曲.ogg", export(List.of("D:/Music/序曲.ogg"), "D:/Music", ""));
         rejected(() -> export(List.of("D:/Music/../outside.mp3"), "D:/Music", "/Music"));
         rejected(() -> export(List.of("D:/Music2/outside.mp3"), "D:/Music", "/Music"));
         rejected(() -> export(List.of("D:/Music/a.mp3", "d:/music/A.mp3"), "D:/Music", "/Music"));
         rejected(() -> export(List.of("D:/Music/a.mp3\nother.mp3"), "", ""));
         rejected(() -> export(List.of(), "", ""));
+
+        // 仅歌名导出（无路径），兼容空路径曲目与多语言。
+        var namedTracks = List.of(
+                new Track("a", "", "밤편지", "아이유"),
+                new Track("b", "D:/Music/jp.flac", "夜に駆ける", ""),
+                new Track("c", "D:/Music/乙/序曲.ogg", "", ""),
+                new Track("d", "D:/Music/th.mp3", "สวัสดี", "ศิลปิน"),
+                new Track("e", "D:/Music/ru.ogg", "Привет", "Мир"));
+        String namesOut = exportNames(namedTracks);
+        equal("아이유 - 밤편지\n夜に駆ける\n序曲\nศิลปิน - สวัสดี\nМир - Привет", namesOut);
+        Files.writeString(txt, namesOut, UTF_8);
+        var back = read(txt, List.of(
+                new Track("a", "D:/Music/kr.flac", "밤편지", "아이유"),
+                new Track("b", "D:/Music/jp.flac", "夜に駆ける", ""),
+                new Track("c", "D:/Music/乙/序曲.ogg", "", ""),
+                new Track("d", "D:/Music/th.mp3", "สวัสดี", "ศิลปิน"),
+                new Track("e", "D:/Music/ru.ogg", "Привет", "Мир")));
+        equal(List.of("a", "b", "c", "d", "e"), back.ids());
+        equal(List.of(), back.issues());
+        rejected(() -> exportNames(List.of()));
+        rejected(() -> exportNames(List.of(new Track("x", "", "", ""))));
     }
 
     private static void equal(Object expected, Object actual) {

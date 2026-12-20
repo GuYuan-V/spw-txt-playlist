@@ -50,6 +50,15 @@ public final class PlaylistsTest {
         var getter = Class.forName(type.getName() + "$\u037f", false, loader).getMethod("\u037f");
         equal(type, getter.getReturnType());
         equal(true, getter.canAccess(null));
+        // 核对宿主歌单封面生成与路径解析入口签名，不触碰真实磁盘。
+        var coverFn = Class.forName("androidx.compose.ui.\u01e9", false, loader)
+                .getMethod("\u037f", com.xuncorp.voxzen.data.entity.Playlist.class, Track.class,
+                        kotlin.coroutines.Continuation.class);
+        equal(true, java.lang.reflect.Modifier.isStatic(coverFn.getModifiers()));
+        var coverPathFn = Class.forName("androidx.compose.ui.\u07e7", false, loader)
+                .getMethod("\u037f", com.xuncorp.voxzen.data.entity.Playlist.class);
+        equal(true, java.lang.reflect.Modifier.isStatic(coverPathFn.getModifiers()));
+        equal(String.class, coverPathFn.getReturnType());
         var constructor = type.getDeclaredConstructor(AppDatabase.class);
         constructor.setAccessible(true);
         return new Playlists(constructor.newInstance(db));

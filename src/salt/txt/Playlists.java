@@ -27,6 +27,8 @@ final class Playlists {
 
     private static final String UI = "androidx.compose.ui.";
     private static final String REPO = UI + "\u095a";
+    private static final String COVER_MANAGER = UI + "\u01e9";
+    private static final String COVER_PATH = UI + "\u07e7";
     private static final String FIRST = "\u037f";
     private static final String SECOND = "\u0528";
     private static final String THIRD = "\u0529";
@@ -150,7 +152,38 @@ final class Playlists {
         List<Long> rows = BuildersKt.runBlocking(EmptyCoroutineContext.INSTANCE,
                 (scope, k) -> invoke(add, repo, tracks, playlist, k));
         // 预览后若有其他操作同时添加了相同曲目，宿主返回 -1 表示跳过。
-        return (int) rows.stream().filter(row -> row != -1L).count();
+        int added = (int) rows.stream().filter(row -> row != -1L).count();
+        if (added > 0) ensureCover(playlist, tracks);
+        return added;
+    }
+
+    private static boolean hasCoverFile(String coverPath) {
+        if (coverPath == null || coverPath.isBlank()) return false;
+        try {
+            var file = java.nio.file.Path.of(coverPath);
+            return java.nio.file.Files.isRegularFile(file) && java.nio.file.Files.size(file) > 0;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    /** 调用宿主 PlaylistManager 自动从导入曲目生成歌单封面，绝不覆盖用户手动编辑的封面。 */
+    private void ensureCover(Playlist playlist, List<Track> tracks) {
+        if (isolatedRepo != null || playlist == null || tracks.isEmpty() || playlist.isUserEditedCover()) return;
+        try {
+            String coverPath = (String) host(COVER_PATH).getMethod(FIRST, Playlist.class).invoke(null, playlist);
+            if (hasCoverFile(coverPath)) return;
+            Method updateCover = host(COVER_MANAGER).getMethod(FIRST, Playlist.class, Track.class, Continuation.class);
+            int limit = Math.min(tracks.size(), 10);
+            for (int i = 0; i < limit; i++) {
+                Track track = tracks.get(i);
+                BuildersKt.runBlocking(EmptyCoroutineContext.INSTANCE,
+                        (scope, k) -> invoke(updateCover, null, playlist, track, k));
+                if (hasCoverFile(coverPath)) return;
+            }
+        } catch (Exception | LinkageError e) {
+            Plugin.note("cover: " + e.getClass().getSimpleName());
+        }
     }
 
     void create(String name, List<String> trackIds) throws Exception {
@@ -186,5 +219,6 @@ final class Playlists {
         if (created == null || !name.equals(created.getTitle())) {
             throw new IllegalStateException("无法确认创建结果，请先检查播放器中的歌单");
         }
+        ensureCover(created, tracks);
     }
 }

@@ -18,9 +18,14 @@ final class PlaylistText {
         Track(String id, String path) { this(id, path, "", ""); }
     }
     record Issue(int line, String text, String reason) {}
-    record Result(List<String> ids, List<Issue> issues, int duplicates, String encoding, Map<String, String> named) {
+    record Suggestion(int line, String query, String reason, List<Track> candidates) {}
+    record Result(List<String> ids, List<Issue> issues, int duplicates, String encoding,
+                  Map<String, String> named, List<Suggestion> suggestions, Map<String, Integer> lines) {
         Result(List<String> ids, List<Issue> issues, int duplicates, String encoding) {
-            this(ids, issues, duplicates, encoding, Map.of());
+            this(ids, issues, duplicates, encoding, Map.of(), List.of(), Map.of());
+        }
+        Result(List<String> ids, List<Issue> issues, int duplicates, String encoding, Map<String, String> named) {
+            this(ids, issues, duplicates, encoding, named, List.of(), Map.of());
         }
     }
     private record Decoded(String text, String encoding) {}
@@ -32,19 +37,27 @@ final class PlaylistText {
     private PlaylistText() {}
 
     static Result read(Path txt, List<Track> library) throws IOException {
-        return scan(decode(txt),txt.toAbsolutePath().getParent(),library);
+        return read(txt, library, true);
+    }
+
+    static Result read(Path txt, List<Track> library, boolean autoRecognize) throws IOException {
+        return scan(decode(txt), txt.toAbsolutePath().getParent(), library, autoRecognize);
     }
 
     static Result readText(String text, List<Track> library) throws IOException {
+        return readText(text, library, true);
+    }
+
+    static Result readText(String text, List<Track> library, boolean autoRecognize) throws IOException {
         if (text == null || text.isBlank()) throw new IOException("请先输入歌名，每行一首。");
         if (text.length() > MAX_BYTES || text.getBytes(UTF_8).length > MAX_BYTES)
             throw new IOException("内容超过 16 MiB，请分批导入。");
         if (text.indexOf(0) >= 0) throw new IOException("输入中有空字符，请粘贴纯文本。");
         if (text.startsWith("\uFEFF")) text = text.substring(1);
-        return scan(new Decoded(text,"文本"),null,library);
+        return scan(new Decoded(text, "文本"), null, library, autoRecognize);
     }
 
-    private static Result scan(Decoded decoded, Path base, List<Track> library) throws IOException {
+    private static Result scan(Decoded decoded, Path base, List<Track> library, boolean autoRecognize) throws IOException {
         // Windows Path 自带大小写不敏感的比较。只在同名文件之间比较目录。
         Map<Path, List<Candidate>> index = new HashMap<>();
         var names = new SongIndex();
@@ -63,6 +76,9 @@ final class PlaylistText {
 
         Set<String> ids = new LinkedHashSet<>();
         List<Issue> issues = new ArrayList<>();
+        Map<String, Integer> linesById = new HashMap<>();
+        record Unmatched(int line, String raw, String filename) {}
+        List<Unmatched> unmatched = new ArrayList<>();
         int duplicates = 0;
         int line = 0;
         var lines = decoded.text().lines().iterator();
@@ -76,15 +92,99 @@ final class PlaylistText {
             } catch (IllegalArgumentException ignored) {
                 // 歌名可以含 Windows 路径中不允许的标点。
             }
+            String reqName = requested == null ? null : requested.getFileName().toString();
             var candidates = requested == null ? null : index.get(requested.getFileName());
-            String id = candidates != null ? match(requested,base,candidates)
-                    : names.find(raw,requested == null ? null : requested.getFileName().toString());
-            if (id == null && candidates == null) issues.add(new Issue(line,raw,"本地曲库未匹配到歌曲"));
-            else if (id == null || id.isEmpty()) issues.add(new Issue(line,raw,"同名曲目不唯一，请补充歌手或路径"));
-            else if (!ids.add(id)) duplicates++;
-            else if (candidates == null) named.put(id,raw.strip());
+            String id = candidates != null ? match(requested, base, candidates)
+                    : (autoRecognize || base == null ? names.find(raw, reqName) : null);
+            if (id == null && candidates == null) {
+                issues.add(new Issue(line, raw, "本地曲库未匹配到歌曲"));
+                if (autoRecognize) unmatched.add(new Unmatched(line, raw, reqName));
+            } else if (id == null || id.isEmpty()) {
+                issues.add(new Issue(line, raw, "同名曲目不唯一，请补充歌手或路径"));
+                if (autoRecognize) unmatched.add(new Unmatched(line, raw, reqName));
+            } else if (!ids.add(id)) {
+                duplicates++;
+            } else {
+                linesById.put(id, line);
+                if (candidates == null) named.put(id, raw.strip());
+            }
         }
-        return new Result(List.copyOf(ids), List.copyOf(issues), duplicates, decoded.encoding(), Map.copyOf(named));
+        List<Suggestion> suggestions = new ArrayList<>();
+        if (autoRecognize) {
+            for (Unmatched miss : unmatched) {
+                var suggested = names.suggest(miss.raw(), miss.filename(), ids);
+                if (!suggested.isEmpty()) {
+                    List<Track> tracks = suggested.stream().map(SongIndex.CandidateMatch::track).toList();
+                    suggestions.add(new Suggestion(miss.line(), miss.raw().strip(), suggested.getFirst().reason(), tracks));
+                }
+            }
+        }
+        return new Result(List.copyOf(ids), List.copyOf(issues), duplicates, decoded.encoding(),
+                Map.copyOf(named), List.copyOf(suggestions), Map.copyOf(linesById));
+    }
+
+    /** 将用户在预览页「自动识别」中手动去除的曲目移出待加入列表，并记入跳过原因。 */
+    static Result removeMatched(Result base, Set<String> removeIds) {
+        if (removeIds == null || removeIds.isEmpty()) return base;
+        List<String> keptIds = new ArrayList<>(base.ids().size());
+        Map<String, String> named = new HashMap<>(base.named());
+        Map<String, Integer> lines = new HashMap<>(base.lines());
+        List<Issue> issues = new ArrayList<>(base.issues());
+        boolean changed = false;
+        int fallbackLine = 1_000_000;
+        for (String id : base.ids()) {
+            if (removeIds.contains(id)) {
+                changed = true;
+                String raw = named.remove(id);
+                Integer lineObj = lines.remove(id);
+                int line = lineObj != null ? lineObj : fallbackLine++;
+                issues.add(new Issue(line, raw == null ? id : raw, "已手动去除"));
+            } else {
+                keptIds.add(id);
+            }
+        }
+        if (!changed) return base;
+        issues.sort(Comparator.comparingInt(Issue::line));
+        return new Result(List.copyOf(keptIds), List.copyOf(issues), base.duplicates(),
+                base.encoding(), Map.copyOf(named), base.suggestions(), Map.copyOf(lines));
+    }
+
+    /** 将用户在相似歌曲确认弹窗中同意的条目按原始行顺序合并进结果。 */
+    static Result applySuggestions(Result base, Map<Integer, Track> accepted) {
+        if (accepted == null || accepted.isEmpty()) return base;
+        record Placed(int line, String id) {}
+        List<Placed> ordered = new ArrayList<>();
+        int fallbackLine = 1_000_000;
+        for (String id : base.ids()) {
+            ordered.add(new Placed(base.lines().getOrDefault(id, fallbackLine++), id));
+        }
+        Map<Integer, Suggestion> byLine = new HashMap<>();
+        for (Suggestion s : base.suggestions()) byLine.put(s.line(), s);
+        Map<String, String> named = new HashMap<>(base.named());
+        Set<Integer> resolvedLines = new HashSet<>();
+        for (var entry : accepted.entrySet()) {
+            int line = entry.getKey();
+            Track track = entry.getValue();
+            if (track == null || track.id() == null || track.id().isBlank()) continue;
+            resolvedLines.add(line);
+            ordered.add(new Placed(line, track.id()));
+            Suggestion s = byLine.get(line);
+            if (s != null) named.putIfAbsent(track.id(), s.query());
+        }
+        ordered.sort(Comparator.comparingInt(Placed::line));
+        Set<String> merged = new LinkedHashSet<>();
+        Map<String, Integer> lines = new HashMap<>();
+        int addedDupes = 0;
+        for (Placed p : ordered) {
+            if (!merged.add(p.id())) addedDupes++;
+            else lines.put(p.id(), p.line());
+        }
+        List<Issue> remainingIssues = base.issues().stream()
+                .filter(i -> !resolvedLines.contains(i.line())).toList();
+        List<Suggestion> remainingSuggestions = base.suggestions().stream()
+                .filter(s -> !resolvedLines.contains(s.line())).toList();
+        return new Result(List.copyOf(merged), remainingIssues, base.duplicates() + addedDupes,
+                base.encoding(), Map.copyOf(named), remainingSuggestions, Map.copyOf(lines));
     }
 
     private static Path key(Path path) {
@@ -195,7 +295,7 @@ final class PlaylistText {
         return root == null ? "" : root.toString();
     }
 
-    /** 两个目录均为空时保留本机路径。手机路径使用正斜杠，行间仅一个 LF。 */
+    /** 两个目录均为空时保留本机路径。只填电脑目录时导出相对路径。手机路径使用正斜杠，行间仅一个 LF。 */
     static String export(List<String> paths, String windowsRoot, String androidRoot) {
         if (paths.isEmpty()) throw new IllegalArgumentException("歌单中没有可导出的歌曲");
         Path source = null;
@@ -203,11 +303,13 @@ final class PlaylistText {
         if (!windowsRoot.isBlank() || !target.isEmpty()) {
             source = Path.of(windowsRoot.strip()).normalize();
             if (!source.isAbsolute()) throw new IllegalArgumentException("请输入电脑音乐目录的绝对路径");
-            if (!target.startsWith("/") || target.contains("//") || target.contains("\\")
-                    || target.chars().anyMatch(Character::isISOControl)
-                    || Arrays.stream(target.split("/")).anyMatch(s -> s.equals(".") || s.equals("..")))
-                throw new IllegalArgumentException("请输入手机音乐目录的绝对路径，例如 /storage/emulated/0/Music");
-            if (!target.endsWith("/")) target += "/";
+            if (!target.isEmpty()) {
+                if (!target.startsWith("/") || target.contains("//") || target.contains("\\")
+                        || target.chars().anyMatch(Character::isISOControl)
+                        || Arrays.stream(target.split("/")).anyMatch(s -> s.equals(".") || s.equals("..")))
+                    throw new IllegalArgumentException("请输入手机音乐目录的绝对路径，例如 /storage/emulated/0/Music");
+                if (!target.endsWith("/")) target += "/";
+            }
         }
         StringJoiner output = new StringJoiner("\n");
         Set<Path> seen = new HashSet<>();
@@ -222,6 +324,45 @@ final class PlaylistText {
                 output.add(target + source.relativize(file).toString().replace('\\', '/'));
             }
         }
+        return output.toString();
+    }
+
+    private static String singleLine(String text) {
+        if (text == null) return "";
+        return text.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ').strip();
+    }
+
+    /** 仅导出歌名（无路径），优先「歌手 - 歌名」，缺标签时回退去扩展名文件名，兼容空路径曲目。 */
+    static String exportNames(List<Track> tracks) {
+        if (tracks.isEmpty()) throw new IllegalArgumentException("歌单中没有可导出的歌曲");
+        StringJoiner output = new StringJoiner("\n");
+        int missing = 0;
+        for (Track track : tracks) {
+            String title = singleLine(track.title());
+            String artist = singleLine(track.artist());
+            String line;
+            if (!title.isEmpty() && !artist.isEmpty()) {
+                line = artist + " - " + title;
+            } else if (!title.isEmpty()) {
+                line = title;
+            } else {
+                line = "";
+                String rawPath = track.path();
+                if (rawPath != null && !rawPath.isBlank()) {
+                    try {
+                        Path parsed = parse(rawPath);
+                        line = singleLine(SongIndex.stripExtension(parsed.getFileName().toString()));
+                    } catch (IllegalArgumentException ignored) {
+                        int slash = Math.max(rawPath.lastIndexOf('/'), rawPath.lastIndexOf('\\'));
+                        String tail = slash >= 0 ? rawPath.substring(slash + 1) : rawPath;
+                        line = singleLine(SongIndex.stripExtension(tail));
+                    }
+                }
+            }
+            if (line.isEmpty()) missing++;
+            else output.add(line);
+        }
+        if (missing != 0) throw new IllegalArgumentException("有 " + missing + " 首歌曲既无歌名也无本机路径，无法导出。");
         return output.toString();
     }
 }

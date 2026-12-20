@@ -18,9 +18,8 @@ final class PlayerBackdrop {
             HWND target = new HWND(Native.getWindowPointer(window));
             boolean dark = theme.background().getGreen() < theme.ink().getGreen();
             set(target,DwmWindowAttribute.DWMWA_USE_IMMERSIVE_DARK_MODE,dark ? 1 : 0);
-            if (os.getWindowsBuild()>=22621)
-                set(target,DwmWindowAttribute.DWMWA_SYSTEMBACKDROP_TYPE,theme.backdropType());
-            else set(target,DwmWindowAttribute.DWMWA_MICA_EFFECT,theme.backdropType()==2 ? 1 : 0);
+            // 自定义无边框圆角弹窗通过 PERPIXEL_TRANSLUCENT + 抗锯齿 RoundRectangle2D 绘制，
+            // 不再叠加 DWM 系统背景材质，避免 HiDPI 下圆角边缘出现白线/矩形溢出。
         } catch (RuntimeException | LinkageError e) { Plugin.note("theme: backdrop unavailable"); }
     }
     private static void set(HWND target, DwmWindowAttribute key, int value) {
