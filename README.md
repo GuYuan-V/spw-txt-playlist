@@ -2,6 +2,16 @@
 
 适用于 Windows 上的 Salt Player 1.20.0，开发和离线验证使用 Steam 版。无需另装 Java 即可在播放器里使用。
 
+## 界面预览
+
+| 粘贴歌名导入 | 预览匹配结果 |
+| --- | --- |
+| ![粘贴歌名导入](previews/showcase/01-paste.png) | ![预览匹配结果](previews/showcase/02-match.png) |
+| **已有歌单追加与右键菜单** | **导出手机端 TXT** |
+| ![已有歌单追加与右键菜单](previews/showcase/03-append.png) | ![导出手机端 TXT](previews/showcase/04-export.png) |
+
+![跟随播放器深浅外观](previews/showcase/05-theme.png)
+
 ## 安装和操作
 
 在 **模组管理 → 导入模组** 选择从 [GitHub Releases](https://github.com/GuYuan-V/spw-txt-playlist/releases/latest) 下载的 `plugin-local.salt.txtplaylist-1.0.4.spmod`，在模组的操作菜单中启用。若已通过 Steam 创意工坊订阅本模组，请勿同时保留本地导入的同 ID（`local.salt.txtplaylist`）版本，否则播放器会将两份同时停用。更新后播放器可能停用模组。请打开开关，核对权限并自行确认“信任并启用”。读取曲库用于匹配和导出，写入曲库用于新建和添加歌曲，界面 Hook 提供侧栏右键操作，快捷键权限仅用于应用内快捷键。修改授权时先停用再启用。参见[官方安装说明](https://saltplayer.com/workshop/usage)。
